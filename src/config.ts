@@ -176,13 +176,13 @@ export function resolvePrimaryWebhook(feed: FeedSpec, cfg: AppConfig): string | 
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
-  const watchlistRaw = env.WATCHLIST_KEYWORDS;
+  const watchlistRaw = env.WATCHLIST_KEYWORDS?.trim();
   const watchlistKeywords =
-    watchlistRaw !== undefined ? parseCsvList(watchlistRaw) : [...DEFAULT_WATCHLIST_KEYWORDS];
+    watchlistRaw ? parseCsvList(watchlistRaw) : [...DEFAULT_WATCHLIST_KEYWORDS];
   const ignoreKeywords = parseCsvList(env.IGNORE_KEYWORDS);
-  const urgentRaw = env.URGENT_KEYWORDS;
+  const urgentRaw = env.URGENT_KEYWORDS?.trim();
   const urgentKeywords =
-    urgentRaw !== undefined ? parseCsvList(urgentRaw) : [...DEFAULT_URGENT_KEYWORDS];
+    urgentRaw ? parseCsvList(urgentRaw) : [...DEFAULT_URGENT_KEYWORDS];
 
   const webhooks: WebhookConfig = {
     feed: cleanWebhook(env.WEBHOOK_FEED),

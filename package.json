@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun run src/index.ts",
+    "once": "bun run src/index.ts --once --seed-if-empty",
     "seed": "bun run src/index.ts --seed",
     "test-webhook": "bun run src/index.ts --test-webhook",
     "test": "bun test",

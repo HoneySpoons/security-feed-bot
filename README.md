@@ -24,7 +24,21 @@ Set any of `WEBHOOK_CISA`, `WEBHOOK_TLS`, `WEBHOOK_INFRA`, or `WEBHOOK_ECOSYSTEM
 | Edge & Infra | Blue (`#3498DB`) | `WEBHOOK_INFRA` | Cloudflare Security Blog RSS + Zero Day Initiative Published RSS (30 min) | All items |
 | Ecosystem CVEs | Blurple (`#5865F2`) | `WEBHOOK_ECOSYSTEM` | GitHub Security Advisories — Rust & npm (60 min) | `CRITICAL`/`HIGH` or `WATCHLIST_KEYWORDS` |
 
-## Setup
+## Zero-Server 24/7 Hosting (GitHub Actions)
+
+Run 24/7 with no local machine or VPS using the included [`.github/workflows/poll.yml`](./.github/workflows/poll.yml) (polls every 30 minutes):
+
+1. Fork or clone this repository on GitHub.
+2. In **Settings → Secrets and variables → Actions → Secrets**, add:
+   - `WEBHOOK_FEED` (required for single-channel mode)
+   - `WEBHOOK_URGENT` (optional — receives `[URGENT]` cross-posts)
+   - *(Optional per-category overrides: `WEBHOOK_CISA`, `WEBHOOK_TLS`, `WEBHOOK_INFRA`, `WEBHOOK_ECOSYSTEM`)*
+3. Optional non-secret overrides in **Settings → Secrets and variables → Actions → Variables**: `WATCHLIST_KEYWORDS`, `IGNORE_KEYWORDS`, `URGENT_KEYWORDS`, `CRT_SH_DOMAINS`.
+4. Run **Actions → Poll Security Feeds → Run workflow** once:
+   - The first run sees an empty SQLite cache and automatically seeds silently (`--once --seed-if-empty`) so your channel isn't flooded with backlog.
+   - Subsequent scheduled runs restore the SQLite cache, post only brand-new items, and save the updated cache.
+
+## Local Setup & Container Hosting
 
 ```bash
 cp .env.example .env

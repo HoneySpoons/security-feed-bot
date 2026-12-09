@@ -162,6 +162,55 @@ export async function pollFeed(
   return stats;
 }
 
+export async function runOnce(
+  cfg: AppConfig,
+  store: SeenStore,
+  discord: DiscordWebhookClient,
+  opts: { seedIfEmpty?: boolean; fetchImpl?: typeof fetch } = {},
+): Promise<{ mode: "seeded" | "polled"; posted: number; escalated: number; seeded: number; errors: number }> {
+  if (opts.seedIfEmpty && store.countSeen() === 0) {
+    console.log(`[once] database is empty (${cfg.dbPath}); seeding silently to prevent backlog flood...`);
+    let seeded = 0;
+    let errors = 0;
+    for (const feed of cfg.feeds) {
+      const s = await pollFeed(feed, cfg, store, discord, { seedOnly: true, fetchImpl: opts.fetchImpl });
+      if (s.error) {
+        errors++;
+      } else {
+        seeded += s.seeded;
+      }
+    }
+    console.log(`[once] initial seed done: seeded=${seeded} total_in_db=${store.countSeen()} feed_errors=${errors}`);
+    return { mode: "seeded", posted: 0, escalated: 0, seeded, errors };
+  }
+
+  let posted = 0;
+  let escalated = 0;
+  let filtered = 0;
+  let failed = 0;
+  let errors = 0;
+  for (const feed of cfg.feeds) {
+    const s = await pollFeed(feed, cfg, store, discord, { fetchImpl: opts.fetchImpl });
+    if (s.error) {
+      errors++;
+      continue;
+    }
+    posted += s.posted;
+    escalated += s.escalated;
+    filtered += s.filtered;
+    failed += s.failedDelivery;
+    if (s.posted > 0 || s.escalated > 0 || s.filtered > 0 || s.failedDelivery > 0) {
+      console.log(
+        `[once:${feed.id}] fetched=${s.fetched} posted=${s.posted} escalated=${s.escalated} filtered=${s.filtered} failed=${s.failedDelivery}`,
+      );
+    }
+  }
+  console.log(
+    `[once] done: feeds=${cfg.feeds.length} posted=${posted} escalated=${escalated} filtered=${filtered} failed=${failed} feed_errors=${errors} total_in_db=${store.countSeen()}`,
+  );
+  return { mode: "polled", posted, escalated, seeded: 0, errors };
+}
+
 async function runSeed(cfg: AppConfig, store: SeenStore, discord: DiscordWebhookClient): Promise<void> {
   console.log(`[seed] seeding ${cfg.feeds.length} feeds into ${cfg.dbPath}...`);
   let totalSeeded = 0;
@@ -300,6 +349,15 @@ async function main(): Promise<void> {
   if (args.has("--seed")) {
     try {
       await runSeed(cfg, store, discord);
+    } finally {
+      store.close();
+    }
+    return;
+  }
+
+  if (args.has("--once")) {
+    try {
+      await runOnce(cfg, store, discord, { seedIfEmpty: args.has("--seed-if-empty") });
     } finally {
       store.close();
     }

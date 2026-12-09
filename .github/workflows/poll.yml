@@ -1,0 +1,95 @@
+name: Poll Security Feeds
+
+on:
+  schedule:
+    # Runs every 30 minutes (UTC). Free and unlimited on public repositories.
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode"
+        required: false
+        default: "poll"
+        type: choice
+        options:
+          - poll
+          - test-webhook
+          - seed
+
+concurrency:
+  group: security-feed-poll
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK_FEED: ${{ secrets.WEBHOOK_FEED }}
+      WEBHOOK_URGENT: ${{ secrets.WEBHOOK_URGENT }}
+      WEBHOOK_CISA: ${{ secrets.WEBHOOK_CISA }}
+      WEBHOOK_TLS: ${{ secrets.WEBHOOK_TLS }}
+      WEBHOOK_INFRA: ${{ secrets.WEBHOOK_INFRA }}
+      WEBHOOK_ECOSYSTEM: ${{ secrets.WEBHOOK_ECOSYSTEM }}
+      WATCHLIST_KEYWORDS: ${{ vars.WATCHLIST_KEYWORDS }}
+      IGNORE_KEYWORDS: ${{ vars.IGNORE_KEYWORDS }}
+      URGENT_KEYWORDS: ${{ vars.URGENT_KEYWORDS }}
+      CRT_SH_DOMAINS: ${{ vars.CRT_SH_DOMAINS }}
+      DB_PATH: ./data/seen_items.db
+    steps:
+      - name: Check webhook configuration
+        id: check
+        run: |
+          if [ -z "$WEBHOOK_FEED$WEBHOOK_URGENT$WEBHOOK_CISA$WEBHOOK_TLS$WEBHOOK_INFRA$WEBHOOK_ECOSYSTEM" ]; then
+            echo "No Discord webhook secrets configured; skipping scheduled poll."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        if: steps.check.outputs.configured == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        if: steps.check.outputs.configured == 'true'
+        run: bun install --frozen-lockfile --production
+
+      - name: Restore seen-items SQLite state
+        if: steps.check.outputs.configured == 'true' && inputs.mode != 'test-webhook'
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: security-feed-db-${{ github.run_id }}
+          restore-keys: |
+            security-feed-db-
+
+      - name: Run security-feed-bot
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          case "${{ inputs.mode || 'poll' }}" in
+            test-webhook)
+              bun run test-webhook
+              ;;
+            seed)
+              bun run seed
+              ;;
+            *)
+              bun run once
+              ;;
+          esac
+
+      - name: Save seen-items SQLite state
+        if: steps.check.outputs.configured == 'true' && inputs.mode != 'test-webhook'
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: security-feed-db-${{ github.run_id }}

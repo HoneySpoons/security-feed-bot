@@ -55,6 +55,13 @@ export function openSeenStore(dbPath: string): SeenStore {
       return row?.n ?? 0;
     },
     close() {
+      if (dbPath !== ":memory:") {
+        try {
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        } catch {
+          /* ignore checkpoint error on readonly/closing handle */
+        }
+      }
       db.close();
     },
   };

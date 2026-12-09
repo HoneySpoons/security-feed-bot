@@ -3,7 +3,7 @@ import { loadConfig, type FeedSpec } from "../src/config";
 import { openSeenStore } from "../src/db";
 import { buildDiscordEmbed, DiscordWebhookClient } from "../src/discord";
 import { evaluateFilter, evaluateUrgency } from "../src/filter";
-import { pollFeed } from "../src/index";
+import { pollFeed, runOnce } from "../src/index";
 import {
   extractCves,
   parseBugzillaJson,
@@ -358,6 +358,70 @@ describe("discord webhook + SQLite seen semantics", () => {
     expect(res.escalated).toBe(0);
     expect(titles).toHaveLength(1);
     expect(titles[0]).toStartWith("[URGENT]");
+    store.close();
+  });
+
+  test("runOnce with seedIfEmpty seeds silently on empty DB, then posts only new items on next run", async () => {
+    const store = openSeenStore(":memory:");
+    const feedUrl = "https://discord.com/api/webhooks/1/feed";
+    const baseCfg = loadConfig({ WEBHOOK_FEED: feedUrl });
+    const cfg = {
+      ...baseCfg,
+      feeds: [
+        {
+          id: "cisa-test",
+          name: "CISA Test",
+          url: "https://example.com/feed.json",
+          format: "cisa-kev-json" as const,
+          channel: "cisa" as const,
+          intervalMinutes: 15,
+          filterMode: "all" as const,
+        },
+      ],
+    };
+
+    const posted: string[] = [];
+    const mockDiscord = new DiscordWebhookClient({
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { embeds: { title: string }[] };
+        posted.push(body.embeds[0]!.title);
+        return new Response(null, { status: 204 });
+      }) as unknown as typeof fetch,
+      sleepImpl: async () => {},
+      spacingMs: 0,
+    });
+
+    const firstPayload = JSON.stringify({
+      vulnerabilities: [{ cveID: "CVE-2026-1001", vendorProject: "Acme", product: "A", vulnerabilityName: "Old" }],
+    });
+    const r1 = await runOnce(cfg, store, mockDiscord, {
+      seedIfEmpty: true,
+      fetchImpl: (async () => new Response(firstPayload, { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(r1.mode).toBe("seeded");
+    expect(r1.seeded).toBe(1);
+    expect(r1.posted).toBe(0);
+    expect(posted).toHaveLength(0);
+
+    const secondPayload = JSON.stringify({
+      vulnerabilities: [
+        { cveID: "CVE-2026-1001", vendorProject: "Acme", product: "A", vulnerabilityName: "Old" },
+        { cveID: "CVE-2026-1002", vendorProject: "Acme", product: "B", vulnerabilityName: "Brand New" },
+      ],
+    });
+    const r2 = await runOnce(cfg, store, mockDiscord, {
+      seedIfEmpty: true,
+      fetchImpl: (async () => new Response(secondPayload, { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(r2.mode).toBe("polled");
+    expect(r2.posted).toBe(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toContain("CVE-2026-1002");
+
+    // Empty env vars (e.g. unset GitHub Actions vars.*) preserve default watchlist & urgent keywords
+    const emptyVarCfg = loadConfig({ WATCHLIST_KEYWORDS: "", URGENT_KEYWORDS: "   " });
+    expect(emptyVarCfg.filter.watchlistKeywords.length).toBeGreaterThan(0);
+    expect(emptyVarCfg.filter.urgentKeywords.length).toBeGreaterThan(0);
     store.close();
   });
 });
