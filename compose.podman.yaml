@@ -1,0 +1,5 @@
+# Rootless Podman override: maps host UID/GID 1000 to container UID/GID 1000
+# so the non-root container user (UID 1000) can write SQLite WAL files in ./data.
+services:
+  security-feed-bot:
+    userns_mode: keep-id

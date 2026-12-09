@@ -1,0 +1,18 @@
+services:
+  security-feed-bot:
+    build:
+      context: .
+      dockerfile: Containerfile
+    container_name: security-feed-bot
+    env_file:
+      - .env
+    volumes:
+      # On SELinux-enforcing hosts (Fedora/RHEL), append :Z -> ./data:/app/data:Z
+      # On rootless Podman, layer compose.podman.yaml (sets userns_mode: keep-id)
+      - ./data:/app/data
+    tmpfs:
+      - /tmp
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
